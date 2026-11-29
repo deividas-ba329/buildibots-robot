@@ -1,5 +1,5 @@
 /*!
- * Buildibots 3D robotas – vienas failas visiems Webflow elementams (v8 – su priedais)
+ * Buildibots 3D robotas – vienas failas visiems Webflow elementams (v9 – su priedais ir karusele)
  * Modelis: buildibots-robot.glb. LED ekrane – tikros roboto GIF animacijos (21×17).
  *
  * 1) HERO – surinktas robotas originaliomis spalvomis (mėlyna galva, raudonas rėmas, žalias korpusas, balti ratai):
@@ -11,6 +11,10 @@
  * 3) KELIONĖ – scroll seka „Nuo užduoties iki daikto rankose“ (pieštukinis eskizas → CAD → spausdinimas → surinkimas):
  *   <div data-buildibots-journey data-glb="https://…/buildibots-robot.glb"></div>
  *   Sekcijos struktūra ir atributai – žr. komentarą prie mountJourney žemiau.
+ *
+ * 4) KARUSELĖ – važiuojantys robotai kortelėse (šoninis vaizdas, CMS):
+ *   <div data-bb-carousel> … <div data-buildibots-card data-color-head="#…" data-accessories="horns" data-face="cute"></div> … </div>
+ *   Atributai ir įvykiai – žr. komentarą prie mountCard žemiau. data-glb nebūtinas (numatytas CDN modelis).
  *
  *   <script src="https://…/buildibots-robot.js" defer><\/script>   (vienas skriptas visiems)
  *
@@ -225,7 +229,7 @@
     return (SCREW_CACHE[len] = { head: head, hex: hex, shank: shank });
   }
 
-  function buildRobot(T, GEO, colors, shadows, hero) {
+  function buildRobot(T, GEO, colors, shadows, hero, card) { // card: keep wheels and tracks movable (driving robots in the card carousel)
     var S = 0.125;
     var C = function (hex) { return new T.Color(hex).convertSRGBToLinear(); };
     var WX = [-58.71, 60.44], WY = 25.31, WR = 24.09, WZ = [54.22, -54.15], WW = 20;
@@ -369,7 +373,7 @@
     for (var i = 0; i < 4; i++) {
       var g = GEO['wheel' + i], p = WHEEL_POS['wheel' + i]; if (!g) continue;
       TAG = p[2] > 0 ? 'wheel+' : 'wheel-';
-      var w = add(g, M.wheel); w.position.set(p[0], p[1], p[2]);
+      var w = add(g, M.wheel); w.position.set(p[0], p[1], p[2]); if (card) w.userData.noMerge = true;
       if (p[0] > 0) { // front sprockets are held on the motor shaft by a socket-head screw; it comes out on its own, beyond the wheel
         TAG = p[2] > 0 ? 'wscrew+' : 'wscrew-';
         screw(new T.Vector3(p[0], p[1], p[2] + Math.sign(p[2]) * 1.65), new T.Vector3(0, 0, Math.sign(p[2])), 10);
@@ -416,7 +420,7 @@
       s -= Math.PI * R; if (s < Lp) return [WX[1] - s * kx, WY - R];
       s -= Lp; var t2 = s / R; return [WX[0] - Math.sin(t2) * R, WY - Math.cos(t2) * R];
     };
-    var dummy = new T.Object3D();
+    var dummy = new T.Object3D(), TRACKS = [];
     WZ.forEach(function (zc) {
       TAG = zc > 0 ? 'track+' : 'track-';
       var Ro = R + 0.8, sh = new T.Shape(); // belt 0.8 mm thick
@@ -435,18 +439,27 @@
       var lugs = new T.InstancedMesh(lugGeo, M.lug, NL); lugs.userData.g = TAG; body.add(lugs);
       // centre bridge between neighbouring lugs (stiffens the belt, as on the printed track): 4 mm wide, 2.5 mm high
       var bridges = new T.InstancedMesh(new T.BoxGeometry(3.2, 2.5, 4), M.belt, NL); bridges.userData.g = TAG; body.add(bridges);
-      [[ribs, nR, 1.25, 0], [lugs, NL, 0, 0], [bridges, NL, -1.25, 0.5]].forEach(function (a) {
+      TRACKS.push([ribs, nR, 1.25, 0, zc], [lugs, NL, 0, 0, zc], [bridges, NL, -1.25, 0.5, zc]);
+    });
+    // places every tread, lug and bridge along the belt; shift (mm) moves them round the loop (driving)
+    function placeTrack(shift) {
+      TRACKS.forEach(function (a) {
+        var zc = a[4];
         for (var i = 0; i < a[1]; i++) {
-          var q = at((i + a[3]) * PER / a[1]), cx = Math.min(WX[1], Math.max(WX[0], q[0])), vx = q[0] - cx, vy = q[1] - WY, l = Math.hypot(vx, vy) || 1; vx /= l; vy /= l;
+          var q = at((i + a[3]) * PER / a[1] + shift), cx = Math.min(WX[1], Math.max(WX[0], q[0])), vx = q[0] - cx, vy = q[1] - WY, l = Math.hypot(vx, vy) || 1; vx /= l; vy /= l;
           dummy.position.set(q[0] + vx * a[2], q[1] + vy * a[2], zc);
           dummy.rotation.set(0, 0, Math.atan2(vy, vx) - Math.PI / 2);
           dummy.updateMatrix(); a[0].setMatrixAt(i, dummy.matrix);
         }
         a[0].instanceMatrix.needsUpdate = true;
       });
-    });
+    }
+    placeTrack(0);
     // sprocket teeth sit between lugs
-    body.children.forEach(function (w) { if (w.geometry && GEO.wheel0 && (w.geometry === GEO.wheel0 || w.geometry === GEO.wheel1 || w.geometry === GEO.wheel2 || w.geometry === GEO.wheel3)) { var D = w.position.x > 0 ? Lp : 2 * Lp; w.rotation.z = Math.PI / 2 + D / R; } });
+    var WHEELS = [];
+    body.children.forEach(function (w) { if (w.geometry && GEO.wheel0 && (w.geometry === GEO.wheel0 || w.geometry === GEO.wheel1 || w.geometry === GEO.wheel2 || w.geometry === GEO.wheel3)) { var D = w.position.x > 0 ? Lp : 2 * Lp; w.rotation.z = Math.PI / 2 + D / R; WHEELS.push([w, w.rotation.z]); } });
+    // driving: belt moved by s mm (top run forwards), sprockets turned to match (clockwise seen from +z)
+    var drive = function (s) { placeTrack(s); WHEELS.forEach(function (w) { w[0].rotation.z = w[1] - s / R; }); };
 
     TAG = 'pcb';
     // ---------- silkscreen logo on the board (transparent decal) ----------
@@ -711,7 +724,7 @@
     var MATS = { head: [M.head], cage: [M.cage, M.heart], chassis: [M.chassis], wheels: [M.wheel], tracks: [M.belt, M.lug] };
     return {
       // minY = lowest point of the robot (tips of the track treads), in world units
-      bot: bot, asm: ASM, acc: ACC, shankMat: M.shank, drawFrame: drawFrame, minY: (WY - R - 1.25 - 1.05) * S, set onDraw(f) { onDraw = f; },
+      bot: bot, body: body, asm: ASM, acc: ACC, shankMat: M.shank, drawFrame: drawFrame, drive: drive, beltPeriod: PER, ledMat: ledMat, ledCanvas: cv, ledTex: tex, minY: (WY - R - 1.25 - 1.05) * S, set onDraw(f) { onDraw = f; },
       setColors: function (c) { Object.keys(c || {}).forEach(function (k) { (MATS[k] || []).forEach(function (m) { m.color.set(c[k]).convertSRGBToLinear(); }); }); }
     };
   }
@@ -1497,10 +1510,292 @@
     }
   }
 
+  // ---------- 4) KARUSELĖ – važiuojantys robotai kortelėse (šoninis vaizdas) ----------
+  //   <div data-bb-carousel>                                   ← visa karuselė (sustoja, kai pelė ant bet kurio roboto)
+  //     <div class="track">                                     ← juda CSS animacija (translateX) – ją skriptas pats sulėtina / sustabdo
+  //       <div data-buildibots-card data-name="Robotas Žaibas" data-child="Ema" data-age="9"
+  //            data-color-head="#1f5bff" data-color-cage="#e8261f" data-color-chassis="#8fe01f" data-color-wheels="#f6f5f1"
+  //            data-color-tracks="#16171a" data-accessories="horns, heart" data-face="cute"></div>
+  //       …
+  // Vikšrai sukasi tiek, kiek kortelė iš tikrųjų pasislinko ekrane (jokio slydimo), robotas atsisuka judėjimo kryptimi.
+  // Visos kortelės piešiamos VIENU WebGL kontekstu (vienas modelis, kiekvienai kortelei – savo spalvos / priedai / veidukas),
+  // todėl kortelių gali būti kiek nori (ir klonų begalinei juostai) – piešiamos tik matomos.
+  // Kortelės atributai: data-color-*, data-accessories="wings,horns,mustache,spoiler,rings,heart" (arba LT: sparnai, ragai, ūsai,
+  //   spoileris, žiedai, širdutė), data-face="idle|cute|idle2|angry|sad|sleepy" (arba LT: ramus, laimingas, nustebęs, piktas,
+  //   liūdnas, mieguistas), data-direction="right|left|auto" (pagal nutylėjimą right – važiuoja į dešinę), data-yaw="0" (laipsniai į žiūrovą; numatyta 0 = grynas šonas), data-seed (be spalvų – unikali paletė pagal
+  //   seed / data-name), data-glb (nebūtina). Karuselės atributai: data-direction, data-bb-autopause="false" (CSS animacijų
+  //   nestabdyti), data-drive-speed="60" (px/s – vikšrai sukasi pastoviu greičiu, jei juosta juda ne transformu).
+  // Įvykiai ant [data-bb-carousel]: 'buildibots:carousel-pause' / 'buildibots:carousel-resume' (detail.card = kortelė).
+  // Kol pelė ant kortelės: kortelė turi data-bb-hover, karuselė – data-bb-paused (užrašui / CSS).
+  var CARD_GLB = 'https://cdn.jsdelivr.net/gh/deividas-ba329/buildibots-robot@v2.0.1/buildibots-robot.glb';
+  var CARD_STILL = { idle: 0, idle2: 12, cute: 4, angry: 5, sad: 4, sleepy: 7 };
+  var FACE_ALIAS = { ramus: 'idle', laimingas: 'cute', nustebes: 'idle2', 'nustebęs': 'idle2', piktas: 'angry', liudnas: 'sad', 'liūdnas': 'sad', mieguistas: 'sleepy', happy: 'cute', surprised: 'idle2' };
+  var ACC_ALIAS = { sparnai: 'wings', ragai: 'horns', usai: 'mustache', 'ūsai': 'mustache', spoileris: 'spoiler', ziedai: 'rings', 'žiedai': 'rings',
+    flowers: 'rings', sirdute: 'heart', 'širdutė': 'heart', 'sirdutė': 'heart', 'širdute': 'heart', hearts: 'heart' };
+  // palettes for cards without colours (picked by seed, so every robot looks different but the same robot always looks the same)
+  var CARD_PALETTES = [
+    { head: '#1f5bff', cage: '#e8261f', chassis: '#8fe01f', wheels: '#f6f5f1', tracks: '#16171a' },
+    { head: '#ffd21f', cage: '#1f5bff', chassis: '#f6f5f1', wheels: '#e8261f', tracks: '#16171a' },
+    { head: '#ff5fa2', cage: '#7a3cff', chassis: '#ffd21f', wheels: '#f6f5f1', tracks: '#16171a' },
+    { head: '#8fe01f', cage: '#16171a', chassis: '#ff7a1f', wheels: '#8fe01f', tracks: '#2a2c31' },
+    { head: '#f6f5f1', cage: '#00b4d8', chassis: '#1f5bff', wheels: '#ffd21f', tracks: '#16171a' },
+    { head: '#e8261f', cage: '#ffd21f', chassis: '#16171a', wheels: '#f6f5f1', tracks: '#16171a' },
+    { head: '#7a3cff', cage: '#8fe01f', chassis: '#ff5fa2', wheels: '#f6f5f1', tracks: '#16171a' },
+    { head: '#00b4d8', cage: '#ff7a1f', chassis: '#f6f5f1', wheels: '#1f5bff', tracks: '#16171a' }
+  ];
+  var CARD_KEYS = ['head', 'cage', 'chassis', 'wheels', 'tracks'];
+  var ENGINE = null, CARD_LIST = [];
+  function plain(s) { s = String(s || '').trim().toLowerCase(); return s.normalize ? s.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : s; } // ž→z, ū→u …
+  function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function cardConfig(host) {
+    var ds = host.dataset, seed = ds.seed || ds.name || ds.robotName || '';
+    var colors = Object.assign({}, seed ? CARD_PALETTES[hashStr(seed) % CARD_PALETTES.length] : HERO_COLORS);
+    CARD_KEYS.forEach(function (k) { var v = (ds['color' + k.charAt(0).toUpperCase() + k.slice(1)] || '').trim(); if (/^#?[0-9a-f]{3,8}$/i.test(v) || /^(rgb|hsl)/i.test(v)) colors[k] = v.charAt(0) === '#' || /^(rgb|hsl)/i.test(v) ? v : '#' + v; });
+    var acc = {};
+    plain(ds.accessories).split(/[\s,;|]+/).forEach(function (a) { a = ACC_ALIAS[a] || a; if (a) acc[a] = true; });
+    ['wings', 'horns', 'mustache', 'spoiler', 'rings', 'heart'].forEach(function (k) { var v = ds['acc' + k.charAt(0).toUpperCase() + k.slice(1)]; if (v !== undefined) acc[k] = v !== 'false' && v !== '0' && v !== ''; });
+    var face = plain(ds.face || 'idle'); face = FACE_ALIAS[face] || face; if (!FACES.anims[face]) face = 'idle';
+    var g = host.closest('[data-bb-carousel], [data-buildibots-carousel]');
+    var dir = String(ds.direction || (g && g.getAttribute('data-direction')) || 'right').toLowerCase(); // robots drive to the right unless told otherwise
+    var sp = parseFloat(ds.driveSpeed || (g && g.getAttribute('data-drive-speed')) || '');
+    return { colors: colors, acc: acc, face: face, dir: dir === 'right' || dir === 'left' ? dir : 'auto', speed: isFinite(sp) ? sp : null, yaw: (isFinite(parseFloat(ds.yaw)) ? parseFloat(ds.yaw) : g && isFinite(parseFloat(g.getAttribute('data-yaw'))) ? parseFloat(g.getAttribute('data-yaw')) : 0) * Math.PI / 180 }; // data-yaw: degrees towards the viewer (0 = pure side view, default)
+  }
+
+  function cardEngine(glbSrc) {
+    if (ENGINE) return ENGINE.ready;
+    ENGINE = {};
+    ENGINE.ready = deps(true).then(function () {
+      var src = glbSrc;
+      if (typeof src === 'string' && src.indexOf('base64,') >= 0) src = b64ToBuffer(src.split('base64,')[1]);
+      return loadGeometry(THREE, src);
+    }).then(function (GEO) {
+      var T = THREE, renderer;
+      try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' }); } catch (e) { return null; }
+      renderer.setPixelRatio(1); renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.LinearToneMapping; renderer.setClearColor(0x000000, 0);
+      var scene = new T.Scene(), camera = new T.PerspectiveCamera(24, 1, 0.5, 300);
+      scene.add(new T.HemisphereLight(0xffffff, 0x8f9bb0, 0.5));
+      var key = new T.DirectionalLight(0xffffff, 1.55); key.position.set(-8, 24, 20); scene.add(key);
+      var fill = new T.DirectionalLight(0xffffff, 0.35); fill.position.set(12, 6, 18); scene.add(fill);
+      var rim = new T.DirectionalLight(0xdfeaff, 0.5); rim.position.set(14, 10, -16); scene.add(rim);
+      var robot = buildRobot(T, GEO, HERO_COLORS, false, true, true), bot = robot.bot;
+      var rig = new T.Group(); rig.add(bot); scene.add(rig); // rig: hover pitch (about the robot's middle); bot: heading + bob
+      // soft oval contact shadow under the treads
+      var sc = document.createElement('canvas'); sc.width = 256; sc.height = 128; var sx = sc.getContext('2d');
+      var gr = sx.createRadialGradient(128, 64, 4, 128, 64, 126); gr.addColorStop(0, 'rgba(18,24,40,0.55)'); gr.addColorStop(0.45, 'rgba(18,24,40,0.3)'); gr.addColorStop(1, 'rgba(18,24,40,0)');
+      sx.setTransform(1, 0, 0, 0.5, 0, 32); sx.fillStyle = gr; sx.fillRect(0, 0, 256, 256);
+      var shadow = new T.Mesh(new T.PlaneGeometry(27, 19), new T.MeshBasicMaterial({ map: new T.CanvasTexture(sc), transparent: true, depthWrite: false, toneMapped: false }));
+      shadow.rotation.x = -Math.PI / 2; shadow.position.y = robot.minY - 0.01; shadow.renderOrder = -1; rig.add(shadow);
+      // one still LED texture per face (copied from the live LED canvas); the hovered card plays its face animation on the live one
+      var faceTex = {};
+      Object.keys(FACES.anims).forEach(function (n) {
+        var a = FACES.anims[n]; robot.drawFrame(a.f[CARD_STILL[n] !== undefined ? CARD_STILL[n] : 0]);
+        var c = document.createElement('canvas'); c.width = robot.ledCanvas.width; c.height = robot.ledCanvas.height; c.getContext('2d').drawImage(robot.ledCanvas, 0, 0);
+        var t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.anisotropy = 4; faceTex[n] = t;
+      });
+      // framing: one camera distance for every card (all accessories on, any heading, hover turn) → all robots share one scale and ground line
+      var ACCK = Object.keys(robot.acc);
+      ACCK.forEach(function (k) { robot.acc[k].forEach(function (o) { o.visible = true; }); });
+      var box = new T.Box3(), tmp = new T.Box3();
+      [0, Math.PI].forEach(function (y) { bot.rotation.y = y; bot.updateMatrixWorld(true); tmp.setFromObject(bot); box.union(tmp); });
+      bot.rotation.y = 0; box.min.y = Math.min(box.min.y, robot.minY); box.expandByScalar(0.15);
+      var PIV = (box.min.y + box.max.y) / 2; rig.position.y = PIV; bot.position.y = -PIV; shadow.position.y -= PIV; // pitch pivot ≈ half the robot's height
+      var EL = 0.12; // camera ~7° above the side view: the treads and their shadow read as standing on the ground
+      var ctr = box.getCenter(new T.Vector3()), dir = new T.Vector3(0, Math.sin(EL), Math.cos(EL));
+      var corners = []; [0, 1].forEach(function (i) { [0, 1].forEach(function (j) { [0, 1].forEach(function (k) { corners.push(new T.Vector3(i ? box.max.x : box.min.x, j ? box.max.y : box.min.y, k ? box.max.z : box.min.z)); }); }); });
+      var upV = new T.Vector3(0, 1, 0), rgt = new T.Vector3().crossVectors(upV, dir).normalize(), cup = new T.Vector3().crossVectors(dir, rgt);
+      function frame(aspect, pad) { // distance that fits the box with `pad` margin for this aspect
+        var tv = Math.tan(24 * Math.PI / 360) * (1 - pad), th = tv * aspect, d = 0;
+        corners.forEach(function (c) { var v = c.clone().sub(ctr), x = Math.abs(v.dot(rgt)), y = Math.abs(v.dot(cup)), z = v.dot(dir); d = Math.max(d, x / th + z, y / tv + z); });
+        return d;
+      }
+      var E = ENGINE;
+      Object.assign(E, { T: T, renderer: renderer, gl: renderer.domElement, scene: scene, camera: camera, robot: robot, bot: bot, rig: rig, faceTex: faceTex, accKeys: ACCK,
+        frame: frame, ctr: ctr, dir: dir, piv: PIV, W: 0, H: 0, last: 0, raf: 0 });
+      return E;
+    });
+    return ENGINE.ready;
+  }
+
+  function cardTick(now) {
+    var E = ENGINE; E.raf = 0;
+    var rdt = Math.min(0.25, Math.max(0.001, (now - (E.last || now)) / 1000)), dt = Math.min(0.05, rdt); E.last = now; // rdt: real time (distances), dt: easing
+    var T = E.T, robot = E.robot, bot = E.bot, rig = E.rig, cam = E.camera, active = false;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // carousels: ease the CSS animation's playback rate down / up (the whole strip brakes and pulls away)
+    var groups = [];
+    CARD_LIST.forEach(function (c) { if (c.group && groups.indexOf(c.group) < 0) groups.push(c.group); });
+    groups.forEach(function (g) {
+      var st = g.__bbCar || (g.__bbCar = { rate: 1, target: 1 });
+      if (Math.abs(st.rate - st.target) > 0.002) {
+        st.rate += (st.target - st.rate) * (1 - Math.exp(-dt * (st.target ? 5 : 9)));
+        if (Math.abs(st.rate - st.target) <= 0.002) st.rate = st.target;
+        // only the strip's own keyframe animations – not transitions, not anything inside a card (labels keep animating)
+        if (g.getAttribute('data-bb-autopause') !== 'false' && g.getAnimations) g.getAnimations({ subtree: true }).forEach(function (a) {
+          var tg = a.effect && a.effect.target;
+          if ((window.CSSTransition && a instanceof window.CSSTransition) || (tg && tg.closest && tg.closest('[data-buildibots-card]'))) return;
+          try { a.playbackRate = st.rate; } catch (e) {}
+        });
+        active = true;
+      }
+    });
+    CARD_LIST = CARD_LIST.filter(function (c) { if (c.host.isConnected) return true; c.destroy(true); return false; });
+    // 1) read: where every visible card is now (layout reads first, then all canvas work)
+    var vis = CARD_LIST.filter(function (c) { return c.visible && c.w > 1 && c.h > 1; });
+    vis.forEach(function (c) { var r = c.host.getBoundingClientRect(); c.x = r.left + r.width / 2; });
+    var maxW = 0, maxH = 0; vis.forEach(function (c) { maxW = Math.max(maxW, c.pw); maxH = Math.max(maxH, c.ph); });
+    if (maxW > E.W || maxH > E.H) { E.W = Math.max(E.W, maxW); E.H = Math.max(E.H, maxH); E.renderer.setSize(E.W, E.H, false); }
+    vis.forEach(function (c) {
+      // speed of the card on screen (px/s, smoothed); jumps (strip wrap, resize, scroll-snap) are ignored
+      var dx = c.px === undefined ? 0 : c.x - c.px; c.px = c.x;
+      if (Math.abs(dx) > Math.max(60, c.w * 0.5)) dx = 0;
+      var v = c.cfg.speed !== null ? (c.cfg.dir === 'right' ? 1 : -1) * c.cfg.speed * (c.group && c.group.__bbCar ? c.group.__bbCar.rate : 1) : dx / rdt;
+      var dist = c.cfg.speed !== null ? v * rdt : dx; // px the robot travelled since the last frame
+      c.vel += (v - c.vel) * (1 - Math.exp(-dt * 12));
+      if (Math.abs(c.vel) < 0.5 && Math.abs(v) < 0.5) c.vel = 0;
+      // heading: fixed, or the way the card is moving (with a little patience, so a stutter does not turn it round)
+      if (c.cfg.dir !== 'auto') c.face = c.cfg.dir;
+      else if (Math.abs(c.vel) > 8) { var want = c.vel < 0 ? 'left' : 'right'; if (want !== c.face) { c.flip += dt; if (c.flip > 0.4) { c.face = want; c.flip = 0; } } else c.flip = 0; }
+      // belt speed = ground speed: the treads touching the ground stay still against the page
+      var aspect = c.w / c.h, d = E.frame(c.cw / c.ch, 0.02), tv = Math.tan(24 * Math.PI / 360), worldPerPx = 2 * tv * (d - 6) / c.ch;
+      var fwd = c.face === 'left' ? -c.vel : c.vel; // px/s along the robot's nose
+      c.phase += (c.face === 'left' ? -dist : dist) * worldPerPx / 0.125; // mm of belt
+      c.d = d;
+      // hover: turn a little towards the pointer (shows that it is 3D), otherwise settle back to the side view
+      var base = c.face === 'left' ? c.cfg.yaw : Math.PI - c.cfg.yaw; // nose slightly towards the viewer either way
+      var ty = base + (c.hover ? -c.hx * 0.42 : 0), tp = c.hover ? -c.hy * 0.1 : 0; // the side nearest the pointer comes forward
+      var dy = ty - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      var k = 1 - Math.exp(-dt * (c.hover ? 7 : 4.5));
+      c.yaw += dy * k; c.pitch += (tp - c.pitch) * k;
+      var moving = Math.abs(fwd) > 1;
+      c.bobA = 0; // no bobbing: the robots glide smoothly
+      var still = Math.abs(dy) < 0.0008 && Math.abs(tp - c.pitch) < 0.0008 && !moving && c.bobA < 0.002 && !c.hover;
+      if (still && !c.dirty) return;
+      active = true; c.dirty = false;
+      // 2) draw this card: pose + colours + accessories + face on the shared robot, render, copy into the card's own canvas
+      robot.drive(c.phase);
+      var bob = c.bobA * Math.sin(c.phase * 0.5);
+      bot.rotation.set(0, c.yaw, bob * 0.008); bot.position.y = -E.piv + Math.abs(bob) * 0.03;
+      rig.rotation.x = c.pitch;
+      robot.setColors(c.cfg.colors);
+      E.accKeys.forEach(function (n) { var on = !!c.cfg.acc[n]; robot.acc[n].forEach(function (o) { o.visible = on; }); });
+      if (c.hover) { var an = FACES.anims[c.cfg.face], fi = Math.floor(Math.max(0, now - c.hoverT) / an.d) % an.f.length; robot.drawFrame(an.f[fi]); robot.ledMat.map = robot.ledTex; }
+      else robot.ledMat.map = E.faceTex[c.cfg.face];
+      cam.aspect = aspect; cam.fov = Math.atan(tv * 1.3) * 360 / Math.PI; cam.position.copy(E.ctr).addScaledVector(E.dir, d); cam.lookAt(E.ctr); cam.updateProjectionMatrix();
+      E.renderer.setViewport(0, 0, c.pw, c.ph); E.renderer.setScissor(0, 0, c.pw, c.ph); E.renderer.setScissorTest(true);
+      E.renderer.render(E.scene, cam);
+      c.ctx.clearRect(0, 0, c.pw, c.ph);
+      c.ctx.drawImage(E.gl, 0, E.H - c.ph, c.pw, c.ph, 0, 0, c.pw, c.ph);
+      if (!c.shown) { c.shown = true; c.canvas.style.opacity = 1; }
+    });
+    if (active || vis.some(function (c) { return c.hover; })) E.raf = requestAnimationFrame(cardTick);
+    else E.idle = setTimeout(function () { E.idle = 0; cardKick(); }, 120); // keep watching card positions (a strip may start moving)
+  }
+  function cardKick() { var E = ENGINE; if (E && E.renderer && !E.raf) { if (E.idle) { clearTimeout(E.idle); E.idle = 0; } E.raf = requestAnimationFrame(cardTick); } }
+
+  var cardIO = null, cardRO = null;
+  function mountCard(host, opts) {
+    if (host.__bbCard) return host.__bbCard;
+    opts = opts || {};
+    // a clone of an already mounted card (infinite strips copy the DOM) comes with a dead canvas – drop it
+    Array.prototype.slice.call(host.querySelectorAll('canvas.bbc-canvas')).forEach(function (n) { n.remove(); });
+    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    if (host.clientHeight < 30 && !host.style.aspectRatio) host.style.aspectRatio = '4 / 3';
+    var canvas = document.createElement('canvas'); canvas.className = 'bbc-canvas'; canvas.setAttribute('aria-hidden', 'true');
+    canvas.style.cssText = 'position:absolute;top:-15%;left:-30%;width:160%;height:130%;display:block;pointer-events:none;opacity:0;transition:opacity .45s ease';
+    host.insertBefore(canvas, host.firstChild);
+    var c = {
+      host: host, canvas: canvas, ctx: canvas.getContext('2d'), group: host.closest('[data-bb-carousel], [data-buildibots-carousel]'),
+      cfg: Object.assign(cardConfig(host), opts), visible: false, w: 0, h: 0, pw: 0, ph: 0, vel: 0, phase: Math.random() * 40, face: 'left', flip: 0,
+      yaw: 0, pitch: 0, bobA: 0, hover: false, hx: 0, hy: 0, hoverT: 0, dirty: true, shown: false
+    };
+    c.face = c.cfg.dir === 'right' ? 'right' : 'left'; c.yaw = c.face === 'left' ? c.cfg.yaw : Math.PI - c.cfg.yaw;
+    function size() {
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      c.cw = host.clientWidth; c.ch = host.clientHeight; c.w = c.cw * 1.6; c.h = c.ch * 1.3; c.pw = Math.max(1, Math.round(c.w * dpr)); c.ph = Math.max(1, Math.round(c.h * dpr));
+      if (canvas.width !== c.pw || canvas.height !== c.ph) { canvas.width = c.pw; canvas.height = c.ph; c.dirty = true; }
+      cardKick();
+    }
+    function point(e) { var r = host.getBoundingClientRect(); c.hx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1)); c.hy = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1)); }
+    function setHover(on, e) {
+      if (on === c.hover) return;
+      c.hover = on; c.dirty = true; if (on) c.hoverT = performance.now();
+      if (on) host.setAttribute('data-bb-hover', ''); else host.removeAttribute('data-bb-hover');
+      var g = c.group;
+      if (g) {
+        var any = CARD_LIST.some(function (o) { return o.group === g && o.hover; });
+        var st = g.__bbCar || (g.__bbCar = { rate: 1, target: 1 }), was = st.target;
+        st.target = any ? 0 : 1;
+        if (any) g.setAttribute('data-bb-paused', ''); else g.removeAttribute('data-bb-paused');
+        if (was !== st.target) g.dispatchEvent(new CustomEvent(any ? 'buildibots:carousel-pause' : 'buildibots:carousel-resume', { bubbles: true, detail: { card: host } }));
+      }
+      cardKick();
+    }
+    var onMove = function (e) { point(e); if (e.pointerType !== 'touch') setHover(true, e); cardKick(); };
+    var onEnter = function (e) { if (e.pointerType === 'touch') return; point(e); setHover(true, e); };
+    var onLeave = function (e) { if (e.pointerType === 'touch') return; setHover(false, e); };
+    var touchT = 0, onDown = function (e) { // touch: a tap stops the strip and shows the label for a moment
+      if (e.pointerType !== 'touch') return; point(e); setHover(true, e); clearTimeout(touchT); touchT = setTimeout(function () { setHover(false); }, 2600);
+    };
+    host.addEventListener('pointerenter', onEnter); host.addEventListener('pointermove', onMove); host.addEventListener('pointerleave', onLeave); host.addEventListener('pointerdown', onDown);
+    if (!cardIO && window.IntersectionObserver) cardIO = new IntersectionObserver(function (es) { es.forEach(function (en) { var k = en.target.__bbCardI; if (k) { k.visible = en.isIntersecting; k.dirty = true; } }); cardKick(); }, { rootMargin: '120px' });
+    if (!cardRO && window.ResizeObserver) cardRO = new ResizeObserver(function (es) { es.forEach(function (en) { var k = en.target.__bbCardI; if (k) k.size(); }); });
+    c.size = size;
+    host.__bbCardI = c;
+    if (cardIO) cardIO.observe(host); else c.visible = true;
+    if (cardRO) cardRO.observe(host); else window.addEventListener('resize', size);
+    c.destroy = function (gone) {
+      host.removeEventListener('pointerenter', onEnter); host.removeEventListener('pointermove', onMove); host.removeEventListener('pointerleave', onLeave); host.removeEventListener('pointerdown', onDown);
+      if (cardIO) cardIO.unobserve(host); if (cardRO) cardRO.unobserve(host);
+      if (c.hover) setHover(false);
+      if (!gone) { canvas.remove(); CARD_LIST = CARD_LIST.filter(function (o) { return o !== c; }); }
+      delete host.__bbCard; delete host.__bbCardI;
+    };
+    var api = {
+      host: host,
+      // set({ colors: {head:'#…'}, accessories: ['horns'], face: 'cute', direction: 'left' }) – or change the data-* attributes
+      set: function (o) {
+        o = o || {};
+        if (o.colors) Object.assign(c.cfg.colors, o.colors);
+        if (o.accessories) { c.cfg.acc = {}; o.accessories.forEach(function (a) { a = plain(a); a = ACC_ALIAS[a] || a; c.cfg.acc[a] = true; }); }
+        if (o.face) { var f = plain(o.face); f = FACE_ALIAS[f] || f; if (FACES.anims[f]) c.cfg.face = f; }
+        if (o.direction) c.cfg.dir = o.direction;
+        c.dirty = true; cardKick();
+      },
+      refresh: function () { c.cfg = cardConfig(host); c.dirty = true; cardKick(); },
+      destroy: function () { c.destroy(false); }
+    };
+    host.__bbCard = api;
+    CARD_LIST.push(c);
+    api.ready = cardEngine(opts.glb || host.dataset.glb || (c.group && c.group.getAttribute('data-glb')) || window.BUILDIBOTS_GLB || CARD_GLB).then(function (E) {
+      if (!E) return;
+      size(); c.dirty = true; cardKick();
+      host.dispatchEvent(new CustomEvent('buildibots:ready', { bubbles: true, detail: api }));
+      return api;
+    }).catch(function (e) { console.warn('[Buildibots cards]', e); });
+    return api;
+  }
+  // cards added later (CMS pagination, cloned strips) and attribute changes are picked up automatically
+  var cardMO = null;
+  function watchCards() {
+    if (cardMO || !window.MutationObserver) return;
+    var pend = 0;
+    cardMO = new MutationObserver(function (ms) {
+      ms.forEach(function (m) {
+        if (m.type === 'attributes') { var k = m.target.__bbCard; if (k) k.refresh(); }
+      });
+      if (!pend) pend = requestAnimationFrame(function () { pend = 0; Array.prototype.forEach.call(document.querySelectorAll('[data-buildibots-card]'), function (el) { if (!el.__bbCard) mountCard(el); }); });
+    });
+    cardMO.observe(document.documentElement, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['data-color-head', 'data-color-cage', 'data-color-chassis', 'data-color-wheels', 'data-color-tracks', 'data-accessories', 'data-face', 'data-direction', 'data-yaw', 'data-seed', 'data-name'] });
+  }
+
   function init() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-buildibots-journey]'), function (el) { mountJourney(el); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-buildibots-explode], [data-buildibots-robot]'), function (el) { if (!el.hasAttribute('data-buildibots-journey')) mount(el); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-buildibots-card]'), function (el) { mountCard(el); });
+    watchCards();
   }
+  window.BuildibotsCards = { mount: mountCard, init: init, faces: Object.keys(FACES.anims), accessories: ['wings', 'horns', 'mustache', 'spoiler', 'rings', 'heart'] };
   window.BuildibotsExplode = { mount: mount, mountJourney: mountJourney, init: init, faces: FACES };
   // the same file also replaces the hero embed (buildibots-robot.js): BuildibotsRobot.mount(el) = assembled robot, hero colours
   if (!window.BuildibotsRobot) window.BuildibotsRobot = { mount: function (el, o) { return mount(el, Object.assign({ mode: 'hero' }, o || {})); }, init: init, faces: FACES };
