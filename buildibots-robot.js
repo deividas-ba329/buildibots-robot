@@ -1,5 +1,5 @@
 /*!
- * Buildibots 3D robotas – vienas failas visiems Webflow elementams (v10 – sušvelnintas apšvietimas, nauji veidukai, presetai, karuselės kortelės)
+ * Buildibots 3D robotas – vienas failas visiems Webflow elementams (v11 – sušvelnintas apšvietimas, nauji veidukai, presetai, karuselė, atskira priedų spalva)
  * Modelis: buildibots-robot.glb. LED ekrane – tikros roboto GIF animacijos (21×17) + naujos išraiškų loop animacijos.
  *
  * 1) HERO – surinktas robotas originaliomis spalvomis (mėlyna galva, raudonas rėmas, žalias korpusas, balti ratai):
@@ -21,7 +21,7 @@
  * Atributai: data-explode="0…1" (pradinė būsena; hero = 1), data-label-from / data-label-to,
  *   data-ui="none" – be įmontuoto slankiklio (valdo puslapis per API), data-mode="hero" (hero ant bet kurio elemento),
  *   data-face="cute" – pradinis veidukas (loop animacija su natūraliais mirksėjimais ir ilgomis pauzėmis; išraiškos: idle, idle2, cute,
- *   angry, sad, sleepy, relieved, surprised), data-light="0.8" – apšvietimo ryškumo daugiklis (<1 tamsiau, >1 šviesiau), data-color-head / -cage / -chassis / -wheels / -tracks – pradinės spalvos,
+ *   angry, sad, sleepy, relieved, surprised), data-light="0.8" – apšvietimo ryškumo daugiklis (<1 tamsiau, >1 šviesiau), data-color-head / -cage / -chassis / -wheels / -tracks / -acc (priedai; be jo – kaip rėmo) – pradinės spalvos,
  *   data-rotate-speed, data-yaw, data-zoom, data-interactive="false", data-shadows="contact|real|false".
  *   data-accessories="wings,horns" – pradiniai priedai.
  *   data-preset="front-surprised" – paruoštas derinys: robotas iš priekio, nesisuka, veidukas „nustebęs“ (aliasai: surprised, oops, error, 404).
@@ -31,7 +31,7 @@
  *   setFace('angry' | null) – išraiška kaip loop animacija, play('cute') – trumpa reakcija, faces (sąrašas), setYaw, pause / resume, destroy,
  *   setAccessory('horns', true|false), toggleAccessory('horns'), setAccessories(['wings']), getAccessories(), accessories (sąrašas).
  *   Priedai: wings (sparnai), horns (ragai), mustache (ūsai), spoiler (spoileris), rings (žiedai), heart (širdutė);
- *   jų spalva = rėmo (cage) spalva; visus galima derinti tarpusavyje.
+ *   jų spalva pagal nutylėjimą = rėmo (cage) spalva; atskira – data-color-acc arba setColors({ acc: '#…' }) (null – vėl kaip rėmo); visus galima derinti tarpusavyje.
  */
 (function () {
   'use strict';
@@ -632,7 +632,9 @@
     });
 
     // ---------- accessories (priedai) ----------
-    // Built once, hidden until chosen (setAccessory). They wear the frame's colour (M.cage), so they follow setColors({ cage }).
+    // Built once, hidden until chosen (setAccessory). They have their own material (M.acc): it follows the frame colour (setColors({ cage }))
+    // until a separate accessory colour is given (colors.acc / data-color-acc / setColors({ acc })); setColors({ acc: null }) makes it follow the frame again.
+    M.acc = M.cage.clone(); var accOwn = !!colors.acc; if (accOwn) M.acc.color.set(colors.acc).convertSRGBToLinear();
     // Each sits where it would clip onto the real robot and comes off with the part it is clipped to when the robot is taken apart.
     var V = function (x, y, z) { return new T.Vector3(x, y, z); };
     // tube along a curve whose radius follows rf(t) (0 = start, 1 = end), both ends closed
@@ -655,18 +657,18 @@
       var d = FY.clone().multiplyScalar(0.78).addScaledVector(NH, -0.3).add(V(0, 0, s * 0.55)).normalize(), b = HC.clone().addScaledVector(d, HR);
       var at = function (o, u, sd, f) { return b.clone().addScaledVector(d, o).add(V(0, u, s * sd)).addScaledVector(NH, f); };
       add(taper([at(-4, 0, 0, 0), at(3, 0, 0, 0), at(8, 5, 2.5, 0), at(10.5, 12.5, 4, 1.5), at(9.5, 19.5, 3, 5), at(6.5, 23.5, 1, 8.5)],
-        function (t) { return 0.55 + 5.2 * Math.pow(1 - t, 0.9); }, 48, 16), M.cage);
+        function (t) { return 0.55 + 5.2 * Math.pow(1 - t, 0.9); }, 48, 16), M.acc);
     });
     // Ūsai: cat whiskers – three sturdy, gently drooping whiskers growing out of a rounded pad on each side of the head
     [-1, 1].forEach(function (s) {
       TAG = s < 0 ? 'acc-mustache-' : 'acc-mustache+';
       var Z = V(0, 0, s), base = V(50.5, 80.5, s * 34.6); // widest point of the dome's side, just behind the bezel
-      var pad = add(new T.SphereGeometry(6.5, 24, 14), M.cage); pad.position.copy(base); pad.rotation.x = Math.PI / 2; pad.scale.set(1, 0.55, 1);
+      var pad = add(new T.SphereGeometry(6.5, 24, 14), M.acc); pad.position.copy(base); pad.rotation.x = Math.PI / 2; pad.scale.set(1, 0.55, 1);
       [-1, 0, 1].forEach(function (k) {
         var w = Z.clone().add(V(0.32, 0.3 * k, 0)).normalize(), down = V(0, -1, 0);
         var p0 = base.clone().addScaledVector(Z, -1.5), p1 = base.clone().addScaledVector(w, 13), p2 = base.clone().addScaledVector(w, 26).addScaledVector(down, 1.2 + k * 0.4), p3 = base.clone().addScaledVector(w, 39).addScaledVector(down, 3.8 + k);
-        add(taper([p0, p1, p2, p3], function (t) { return 1.15 + 1.35 * Math.pow(1 - t, 0.7); }, 40, 12), M.cage);
-        var tip = add(new T.SphereGeometry(1.15, 12, 8), M.cage); tip.position.copy(p3); // rounded ends
+        add(taper([p0, p1, p2, p3], function (t) { return 1.15 + 1.35 * Math.pow(1 - t, 0.7); }, 40, 12), M.acc);
+        var tip = add(new T.SphereGeometry(1.15, 12, 8), M.acc); tip.position.copy(p3); // rounded ends
       });
     });
     // Snap clip used by the wings, the spoiler and the hearts: a 7 mm wide C-band round a Ø7 frame tube, rounded snap lips at
@@ -679,9 +681,9 @@
       var e1 = out.clone().addScaledVector(dir, -out.dot(dir)).normalize(), e2 = new T.Vector3().crossVectors(dir, e1).normalize();
       var cg = new T.Group(); cg.position.copy(at); cg.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(e1, e2, new T.Vector3().crossVectors(e1, e2)));
       cg.userData.g = TAG; body.add(cg); // local: x towards the part, y across the tube, z along the tube
-      add(bandG, M.cage, cg);
-      [1, -1].forEach(function (k) { var lp = add(lipG, M.cage, cg), an = Math.PI - GAP; lp.position.set(Math.cos(an) * 4.6, k * Math.sin(an) * 4.6, 0); });
-      var blk = add(new T.BoxGeometry(4.4, blockW || 7, blockD || 6), M.cage, cg); blk.position.set(6.6, 0, 0);
+      add(bandG, M.acc, cg);
+      [1, -1].forEach(function (k) { var lp = add(lipG, M.acc, cg), an = Math.PI - GAP; lp.position.set(Math.cos(an) * 4.6, k * Math.sin(an) * 4.6, 0); });
+      var blk = add(new T.BoxGeometry(4.4, blockW || 7, blockD || 6), M.acc, cg); blk.position.set(6.6, 0, 0);
       return at.clone().addScaledVector(e1, 8.8);
     }
     // Sparnai: a pair of feathered wings clipped onto the two diagonal top bars of the roll cage, just behind the head, rising up and back
@@ -701,28 +703,28 @@
       // snap clip on the diagonal top bar (centre line, Ø7), close to the head; the wing's root sits on the clip's block
       var bar = V(24, 6.75, -s * 7.25).normalize(), top = snapClip(V(-6, 87.9, s * 14.25), bar, V(0, 1, 0), 8);
       var root = top.clone().addScaledVector(U, -1.2).addScaledVector(Vv, -1.5);
-      var w1 = add(wingG, M.cage); w1.position.copy(root); w1.quaternion.copy(q);
-      var w2 = add(wingG, M.cage); w2.position.copy(root).addScaledVector(U, 1).addScaledVector(Vv, 4).addScaledVector(out, 2.4); w2.quaternion.copy(q); w2.scale.setScalar(0.6); // covert feathers
+      var w1 = add(wingG, M.acc); w1.position.copy(root); w1.quaternion.copy(q);
+      var w2 = add(wingG, M.acc); w2.position.copy(root).addScaledVector(U, 1).addScaledVector(Vv, 4).addScaledVector(out, 2.4); w2.quaternion.copy(q); w2.scale.setScalar(0.6); // covert feathers
     });
     // Spoileris: rear wing on two struts, each on a snap clip on the rear cross tube of the roll cage (just in front of the antennas)
     TAG = 'acc-spoiler';
     var foil = new T.Shape(); foil.moveTo(10.5, 0); foil.quadraticCurveTo(4, 2.8, -10.5, 1.2); foil.lineTo(-10.5, -0.4); foil.quadraticCurveTo(2, -1.7, 10.5, 0);
     var foilG = new T.ExtrudeGeometry(foil, { depth: 88, bevelEnabled: true, bevelThickness: 0.6, bevelSize: 0.6, bevelSegments: 2, curveSegments: 12 }); foilG.translate(0, 0, -44);
-    var fo = add(foilG, M.cage); fo.position.set(-53, 92.5, 0); fo.rotation.z = -0.18;
+    var fo = add(foilG, M.acc); fo.position.set(-53, 92.5, 0); fo.rotation.z = -0.18;
     var plate = new T.Shape(); plate.moveTo(-12, -6); plate.lineTo(12, -4); plate.quadraticCurveTo(14, 4, 8, 7); plate.lineTo(-12, 8); plate.lineTo(-12, -6);
     var plateG = new T.ExtrudeGeometry(plate, { depth: 1.8, bevelEnabled: true, bevelThickness: 0.4, bevelSize: 0.4, bevelSegments: 1 }); plateG.translate(0, 0, -0.9);
     [-1, 1].forEach(function (s) {
-      var ep = add(plateG, M.cage); ep.position.set(-53.5, 92, s * 45.2); // end plates
+      var ep = add(plateG, M.acc); ep.position.set(-53.5, 92, s * 45.2); // end plates
       // clip on the straight middle part of the rear cross tube (centre y 74.8), clear of the diagonal top bars; slim block and strut
       var top = snapClip(V(-53, 74.8, s * 15), V(0, 0, 1), V(0, 1, 0), 3.4, 2.4);
-      var st = add(new T.BoxGeometry(3.2, 92 - top.y + 1, 2), M.cage); st.position.set(-53, (top.y - 1 + 92) / 2, s * 15); // strut up to the blade
+      var st = add(new T.BoxGeometry(3.2, 92 - top.y + 1, 2), M.acc); st.position.set(-53, (top.y - 1 + 92) / 2, s * 15); // strut up to the blade
     });
     // Širdutė: a heart badge on a snap clip, clipped onto the lower side bar of the roll cage (one on each side)
     var heart = new T.Shape(); // 26 mm wide, point down
     heart.moveTo(0, -12); heart.bezierCurveTo(-4, -7.5, -13, -3, -13, 3.5); heart.bezierCurveTo(-13, 9, -8.5, 11.5, -5.5, 11.5);
     heart.bezierCurveTo(-2.5, 11.5, -0.6, 9.5, 0, 7.5); heart.bezierCurveTo(0.6, 9.5, 2.5, 11.5, 5.5, 11.5);
     heart.bezierCurveTo(8.5, 11.5, 13, 9, 13, 3.5); heart.bezierCurveTo(13, -3, 4, -7.5, 0, -12);
-    M.heart = M.cage.clone(); M.heart.roughness = 0.75; // frame colour, but satin: the upturned face would otherwise flash white in the key light
+    M.heart = M.acc.clone(); M.heart.roughness = 0.75; // frame colour, but satin: the upturned face would otherwise flash white in the key light
     var heartG = new T.ExtrudeGeometry(heart, { depth: 2.4, bevelEnabled: true, bevelThickness: 1.1, bevelSize: 1.1, bevelSegments: 3, curveSegments: 18 }); heartG.translate(0, 0, -1.2);
     var BAR0 = V(8, 68, 36), BAR1 = V(-64, 54, 36); // centre line of the lower side bar (front hoop → rear hoop)
     [-1, 1].forEach(function (s) {
@@ -742,7 +744,7 @@
     var donut = new T.TorusGeometry(4.5, 2, 16, 40);
     RODCURVES.forEach(function (cv) {
       [0.4, 0.55, 0.7].forEach(function (t, i) {
-        var dn = add(donut, M.cage), p = cv.getPointAt(t), tg = cv.getTangentAt(t);
+        var dn = add(donut, M.acc), p = cv.getPointAt(t), tg = cv.getTangentAt(t);
         dn.position.copy(p); dn.quaternion.setFromUnitVectors(V(0, 0, 1), tg); if (i === 1) dn.scale.setScalar(1.12);
       });
     });
@@ -753,11 +755,20 @@
     Object.keys(ASM).forEach(function (g) { body.add(ASM[g]); mergeStatic(T, ASM[g]); });
     Object.keys(ACC).forEach(function (k) { ACC[k] = ACC[k].map(function (g) { return ASM[g]; }).filter(Boolean); ACC[k].forEach(function (o) { o.visible = false; }); });
     // colour keys → every material that wears that colour (the track lugs use their own double-sided copy of the belt)
-    var MATS = { head: [M.head], cage: [M.cage, M.heart], chassis: [M.chassis], wheels: [M.wheel], tracks: [M.belt, M.lug] };
+    var MATS = { head: [M.head], cage: [M.cage], chassis: [M.chassis], wheels: [M.wheel], tracks: [M.belt, M.lug] };
+    var paint = function (list, v) { list.forEach(function (m) { m.color.set(v).convertSRGBToLinear(); }); };
     return {
       // minY = lowest point of the robot (tips of the track treads), in world units
       bot: bot, body: body, asm: ASM, acc: ACC, shankMat: M.shank, drawFrame: drawFrame, drive: drive, beltPeriod: PER, ledMat: ledMat, ledCanvas: cv, ledTex: tex, minY: (WY - R - 1.25 - 1.05) * S, set onDraw(f) { onDraw = f; },
-      setColors: function (c) { Object.keys(c || {}).forEach(function (k) { (MATS[k] || []).forEach(function (m) { m.color.set(c[k]).convertSRGBToLinear(); }); }); }
+      // keys: head, cage, chassis, wheels, tracks, acc (accessories; null / '' = follow the frame colour again)
+      setColors: function (c) {
+        c = c || {};
+        Object.keys(c).forEach(function (k) { if (k === 'acc') return; paint(MATS[k] || [], c[k]); if (k === 'cage' && !accOwn) paint([M.acc, M.heart], c[k]); });
+        if ('acc' in c) {
+          if (c.acc) { accOwn = true; paint([M.acc, M.heart], c.acc); }
+          else { accOwn = false; [M.acc, M.heart].forEach(function (m) { m.color.copy(M.cage.color); }); }
+        }
+      }
     };
   }
 
@@ -797,7 +808,7 @@
     opts = opts || {};
     var ds = host.dataset, hero = (opts.mode || ds.mode) === 'hero' || (host.hasAttribute('data-buildibots-robot') && !host.hasAttribute('data-buildibots-explode'));
     var colors = Object.assign({}, hero ? HERO_COLORS : DEFAULT_COLORS);
-    ['head', 'cage', 'chassis', 'wheels', 'tracks'].forEach(function (k) { var v = ds['color' + k.charAt(0).toUpperCase() + k.slice(1)]; if (v) colors[k] = v; });
+    ['head', 'cage', 'chassis', 'wheels', 'tracks', 'acc'].forEach(function (k) { var v = ds['color' + k.charAt(0).toUpperCase() + k.slice(1)]; if (v) colors[k] = v; });
     Object.assign(colors, opts.colors || {});
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var presetKey = String(ds.preset || opts.preset || '').toLowerCase().replace(/^\s+|\s+$/g, ''); presetKey = PRESET_ALIAS[presetKey] || presetKey;
@@ -1183,7 +1194,7 @@
     var zoom = parseFloat(pick('zoom', 1.2)), restYaw = parseFloat(pick('yaw', 0.55));
     var sketchColor = pick('sketchColor', '#2f62e8');
     var colors = Object.assign({}, HERO_COLORS);
-    ['head', 'cage', 'chassis', 'wheels', 'tracks'].forEach(function (k) { var v = ds['color' + k.charAt(0).toUpperCase() + k.slice(1)]; if (v) colors[k] = v; });
+    ['head', 'cage', 'chassis', 'wheels', 'tracks', 'acc'].forEach(function (k) { var v = ds['color' + k.charAt(0).toUpperCase() + k.slice(1)]; if (v) colors[k] = v; });
     Object.assign(colors, opts.colors || {});
     var glb = opts.glb || ds.glb;
     var api = { host: host, mode: 'journey' };
@@ -1632,7 +1643,7 @@
     { head: '#7a3cff', cage: '#8fe01f', chassis: '#ff5fa2', wheels: '#f6f5f1', tracks: '#16171a' },
     { head: '#00b4d8', cage: '#ff7a1f', chassis: '#f6f5f1', wheels: '#1f5bff', tracks: '#16171a' }
   ];
-  var CARD_KEYS = ['head', 'cage', 'chassis', 'wheels', 'tracks'];
+  var CARD_KEYS = ['head', 'cage', 'chassis', 'wheels', 'tracks', 'acc'];
   var ENGINE = null, CARD_LIST = [];
   function plain(s) { s = String(s || '').trim().toLowerCase(); return s.normalize ? s.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : s; } // ž→z, ū→u …
   function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -1640,6 +1651,7 @@
     var ds = host.dataset, seed = ds.seed || ds.name || ds.robotName || '';
     var colors = Object.assign({}, seed ? CARD_PALETTES[hashStr(seed) % CARD_PALETTES.length] : HERO_COLORS);
     CARD_KEYS.forEach(function (k) { var v = (ds['color' + k.charAt(0).toUpperCase() + k.slice(1)] || '').trim(); if (/^#?[0-9a-f]{3,8}$/i.test(v) || /^(rgb|hsl)/i.test(v)) colors[k] = v.charAt(0) === '#' || /^(rgb|hsl)/i.test(v) ? v : '#' + v; });
+    if (!colors.acc) colors.acc = colors.cage; // accessories follow the frame unless data-color-acc is given
     var acc = {};
     plain(ds.accessories).split(/[\s,;|]+/).forEach(function (a) { a = ACC_ALIAS[a] || a; if (a) acc[a] = true; });
     ['wings', 'horns', 'mustache', 'spoiler', 'rings', 'heart'].forEach(function (k) { var v = ds['acc' + k.charAt(0).toUpperCase() + k.slice(1)]; if (v !== undefined) acc[k] = v !== 'false' && v !== '0' && v !== ''; });
@@ -1844,7 +1856,7 @@
       // set({ colors: {head:'#…'}, accessories: ['horns'], face: 'cute', direction: 'left' }) – or change the data-* attributes
       set: function (o) {
         o = o || {};
-        if (o.colors) Object.assign(c.cfg.colors, o.colors);
+        if (o.colors) { Object.assign(c.cfg.colors, o.colors); if (o.colors.cage && !o.colors.acc && !host.dataset.colorAcc) c.cfg.colors.acc = c.cfg.colors.cage; }
         if (o.accessories) { c.cfg.acc = {}; o.accessories.forEach(function (a) { a = plain(a); a = ACC_ALIAS[a] || a; c.cfg.acc[a] = true; }); }
         if (o.face) { var f = plain(o.face); f = FACE_ALIAS[f] || f; if (FACES.anims[f]) c.cfg.face = f; }
         if (o.direction) c.cfg.dir = o.direction;
@@ -1875,7 +1887,7 @@
       if (!pend) pend = requestAnimationFrame(function () { pend = 0; Array.prototype.forEach.call(document.querySelectorAll('[data-buildibots-card]'), function (el) { if (!el.__bbCard) mountCard(el); }); });
     });
     cardMO.observe(document.documentElement, { childList: true, subtree: true, attributes: true,
-      attributeFilter: ['data-color-head', 'data-color-cage', 'data-color-chassis', 'data-color-wheels', 'data-color-tracks', 'data-accessories', 'data-face', 'data-direction', 'data-yaw', 'data-seed', 'data-name'] });
+      attributeFilter: ['data-color-head', 'data-color-cage', 'data-color-chassis', 'data-color-wheels', 'data-color-tracks', 'data-color-acc', 'data-accessories', 'data-face', 'data-direction', 'data-yaw', 'data-seed', 'data-name'] });
   }
 
   function init() {
